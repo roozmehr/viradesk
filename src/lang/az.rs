@@ -522,7 +522,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("auto_disconnect_option_tip", "İstifadəçi fəaliyyət göstərmədikdə gələn sessiyaları avtomatik bağla"),
         ("Connection failed due to inactivity", "Fəaliyyətsizliyə görə əlaqə avtomatik kəsildi"),
         ("Check for software update on startup", "Başlanğıcda proqram yeniləməsini yoxla"),
-        ("upgrade_rustdesk_server_pro_to_{}_tip", "RustDesk Server Pro-nu {} və ya daha yeni versiyaya yüksəldin!"),
+        ("upgrade_rustdesk_server_pro_to_{}_tip", "ViraDesk Server Pro-nu {} və ya daha yeni versiyaya yüksəldin!"),
         ("pull_group_failed_tip", "Qrupu yeniləmək alınmadı"),
         ("Filter by intersection", "Kəsişməyə görə süz"),
         ("Remove wallpaper during incoming sessions", "Gələn sessiyalar zamanı divar kağızını götür"),

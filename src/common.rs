@@ -2516,7 +2516,7 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
-    *hbb_common::config::APP_NAME.write().unwrap() = "ViraDesk".to_owned(); // viradesk-app-name
+    if !cfg!(target_os = "linux") { *hbb_common::config::APP_NAME.write().unwrap() = "ViraDesk".to_owned(); } // viradesk-app-name
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

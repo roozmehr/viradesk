@@ -1145,10 +1145,16 @@ pub fn main_get_socks() -> Vec<String> {
 }
 
 pub fn main_get_app_name() -> String {
+    if cfg!(target_os = "linux") { // viradesk-display
+        return "ViraDesk".to_owned();
+    }
     get_app_name()
 }
 
 pub fn main_get_app_name_sync() -> SyncReturn<String> {
+    if cfg!(target_os = "linux") {
+        return SyncReturn("ViraDesk".to_owned());
+    }
     SyncReturn(get_app_name())
 }
 

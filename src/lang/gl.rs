@@ -522,7 +522,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("auto_disconnect_option_tip", "Pechar automaticamente as sesións entrantes por inactividade do usuario"),
         ("Connection failed due to inactivity", "Desconectouse automaticamente por inactividade"),
         ("Check for software update on startup", "Comprobar se hai actualizacións de software ao arrancar"),
-        ("upgrade_rustdesk_server_pro_to_{}_tip", "Por favor, anova RustDesk Server Pro á versión {} ou máis recente!"),
+        ("upgrade_rustdesk_server_pro_to_{}_tip", "Por favor, anova ViraDesk Server Pro á versión {} ou máis recente!"),
         ("pull_group_failed_tip", "Produciuse un fallo ao actualizar o grupo"),
         ("Filter by intersection", "Filtrar por intersección"),
         ("Remove wallpaper during incoming sessions", "Retirar o fondo de escritorio durante as sesións entrantes"),
