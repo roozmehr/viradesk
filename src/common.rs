@@ -2517,6 +2517,7 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 
 pub fn load_custom_client() {
     if !cfg!(target_os = "linux") { *hbb_common::config::APP_NAME.write().unwrap() = "ViraDesk".to_owned(); } // viradesk-app-name
+    if let Some(s) = option_env!("RENDEZVOUS_SERVER").filter(|x| !x.is_empty()) { *hbb_common::config::PROD_RENDEZVOUS_SERVER.write().unwrap() = s.to_owned(); hbb_common::config::DEFAULT_SETTINGS.write().unwrap().insert("custom-rendezvous-server".to_owned(), s.to_owned()); } if let Some(k) = option_env!("RS_PUB_KEY").filter(|x| !x.is_empty()) { hbb_common::config::DEFAULT_SETTINGS.write().unwrap().insert("key".to_owned(), k.to_owned()); } // viradesk-server
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
