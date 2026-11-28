@@ -1,0 +1,27 @@
+name: ViraDesk apply update
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['viradesk/viradesk-update.tar.gz']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract update and commit
+        run: |
+          set -e
+          f=viradesk/viradesk-update.tar.gz
+          if [ ! -f "$f" ]; then echo "no update archive"; exit 0; fi
+          echo "651d57a2a10b3150ebc6090b33da42cee1dbca922fd8b9365946363badd7e6a8  $f" | sha256sum -c -
+          tar xzf "$f"
+          git rm -q "$f"
+          git config user.name "ViraDesk Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -f flutter/assets/icon.png viradesk/viradesk-icon.svg
+          git commit -m "ViraDesk: new orange/blue/gray icon everywhere + Powered by Roozmehr"
+          git push
