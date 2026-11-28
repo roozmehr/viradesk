@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'viradesk_update.dart';
 import 'dart:convert';
 import 'dart:math';
 
@@ -4109,6 +4110,7 @@ void earlyAssert() {
 
 void checkUpdate() {
   if (!isWeb) {
+    viradeskCheckUpdate();
     if (!bind.isCustomClient()) {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,
