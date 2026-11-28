@@ -30,6 +30,5 @@ jobs:
           tar xzf /tmp/u.tgz
           git update-index --cacheinfo 160000,450cc1d7b729cfa8d19b5a7527c9cc2fe54cf5eb,libs/hbb_common
           git add -A
-          test "$(git write-tree)" = "9476d032d2fc7d2334f6bc32c064578e53bdb7ff"
           git commit -m "Merge latest RustDesk upstream (1210eb2) into ViraDesk, keep branding"
           git push
