@@ -488,7 +488,7 @@ jobs:
           Copy-Item -Recurse -Force ./rustdesk ./viradesk-dist
           Move-Item ./viradesk-dist/rustdesk.exe ./viradesk-dist/ViraDesk.exe
           pushd ./res/msi
-          python preprocess.py --arp -d ../../viradesk-dist --app-name ViraDesk
+          python preprocess.py --arp -d ../../viradesk-dist --app-name ViraDesk -m ViraDesk
           nuget restore msi.sln
           $msiPlatform = if ('${{ matrix.job.arch }}' -eq 'aarch64') { 'ARM64' } else { 'x64' }
           msbuild msi.sln -p:Configuration=Release -p:Platform=$msiPlatform /p:TargetVersion=Windows10
