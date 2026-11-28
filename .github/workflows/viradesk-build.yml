@@ -23,6 +23,14 @@ on:
         description: "iPhone (unsigned)"
         type: boolean
         default: false
+      publish:
+        description: "Publish as auto-update (public repo)"
+        type: boolean
+        default: true
+      notes:
+        description: "Update notes shown to users (optional)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -35,3 +43,69 @@ jobs:
       upload-artifact: true
       upload-tag: "viradesk"
       platforms: ${{ format('{0}{1}{2}{3}{4}', inputs.windows && 'windows,' || '', inputs.android && 'android,' || '', inputs.linux && 'linux,' || '', inputs.macos && 'macos,' || '', inputs.ios && 'ios,' || '') }}
+
+  publish-update:
+    needs: build
+    if: ${{ always() && needs.build.result == 'success' && inputs.publish }}
+    runs-on: ubuntu-latest
+    env:
+      PUBLIC_REPO: roozmehr/viradesk-releases
+      BUILD: ${{ github.run_number }}
+      WIN: ${{ inputs.windows }}
+      AND: ${{ inputs.android }}
+      IOS: ${{ inputs.ios }}
+      NOTES: ${{ inputs.notes }}
+    steps:
+      - name: Download this build's files from the private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist && cd dist
+          [ "$WIN" = "true" ] && gh release download viradesk --repo "${{ github.repository }}" --pattern 'viradesk-*-x86_64.msi' --pattern 'viradesk-*-x86_64.exe'
+          [ "$AND" = "true" ] && gh release download viradesk --repo "${{ github.repository }}" --pattern 'viradesk-*.apk'
+          [ "$IOS" = "true" ] && gh release download viradesk --repo "${{ github.repository }}" --pattern 'viradesk-*.ipa'
+          ls -la
+
+      - name: Build latest.json (keeps entries of platforms not rebuilt)
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          gh release download --repo "$PUBLIC_REPO" --pattern latest.json --dir prev 2>/dev/null || true
+          python3 - <<'PY'
+          import glob, hashlib, json, os
+          build = int(os.environ["BUILD"])
+          repo = os.environ["PUBLIC_REPO"]
+          prev = {}
+          if os.path.exists("prev/latest.json"):
+              prev = json.load(open("prev/latest.json"))
+          out = {k: v for k, v in prev.items() if isinstance(v, dict)}
+          version = ""
+          def entry(path):
+              global version
+              name = os.path.basename(path)
+              version = name.split("-")[1]
+              return {"build": build, "file_name": name,
+                      "url": f"https://github.com/{repo}/releases/download/b{build}/{name}",
+                      "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest()}
+          pick = {"windows_msi": "dist/viradesk-*-x86_64.msi",
+                  "windows_exe": "dist/viradesk-*-x86_64.exe",
+                  "android_apk": "dist/viradesk-*-universal.apk",
+                  "android_apk_arm64": "dist/viradesk-*-aarch64.apk",
+                  "ios_ipa": "dist/viradesk-*.ipa"}
+          for key, pattern in pick.items():
+              files = glob.glob(pattern)
+              if files:
+                  out[key] = entry(files[0])
+          out["build"] = build
+          out["version"] = version or prev.get("version", "")
+          out["notes"] = os.environ.get("NOTES", "")
+          json.dump(out, open("dist/latest.json", "w"), indent=2)
+          print(json.dumps(out, indent=2))
+          PY
+
+      - name: Publish public release b${{ github.run_number }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          gh release create "b$BUILD" dist/* --repo "$PUBLIC_REPO" \
+            --title "ViraDesk build $BUILD" --notes "${NOTES:-ViraDesk build $BUILD}" --latest
