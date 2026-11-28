@@ -1,0 +1,37 @@
+name: ViraDesk Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: "Windows (x64)"
+        type: boolean
+        default: true
+      android:
+        description: "Android"
+        type: boolean
+        default: true
+      linux:
+        description: "Linux"
+        type: boolean
+        default: false
+      macos:
+        description: "macOS"
+        type: boolean
+        default: false
+      ios:
+        description: "iPhone (unsigned)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/flutter-build.yml
+    secrets: inherit
+    with:
+      upload-artifact: true
+      upload-tag: "viradesk"
+      platforms: ${{ format('{0}{1}{2}{3}{4}', inputs.windows && 'windows,' || '', inputs.android && 'android,' || '', inputs.linux && 'linux,' || '', inputs.macos && 'macos,' || '', inputs.ios && 'ios,' || '') }}
