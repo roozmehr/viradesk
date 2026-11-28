@@ -17,7 +17,7 @@ import 'common.dart';
 import 'viradesk_build.dart';
 
 const String kViraDeskLatestUrl =
-    'https://github.com/roozmehr/viradesk-releases/releases/latest/download/latest.json';
+    'https://github.com/roozmehr/viradesk/releases/latest/download/latest.json';
 
 bool _vdStarted = false;
 bool _vdBusy = false;
