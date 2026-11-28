@@ -77,6 +77,29 @@ def inject_app_name(s):
 edit("src/common.rs", inject_app_name)
 
 
+# Server + key: hbb_common hard-codes the public server, so they are injected at
+# startup from build-time env vars (repo secrets RENDEZVOUS_SERVER / RS_PUB_KEY,
+# exported by the build workflow). Empty/missing -> public server stays.
+SRV_MARK = "// viradesk-server"
+
+
+def inject_server(s):
+    if SRV_MARK in s:
+        return s
+    line = ("    if let Some(s) = option_env!(\"RENDEZVOUS_SERVER\").filter(|x| !x.is_empty()) { "
+            "*hbb_common::config::PROD_RENDEZVOUS_SERVER.write().unwrap() = s.to_owned(); "
+            "hbb_common::config::DEFAULT_SETTINGS.write().unwrap().insert(\"custom-rendezvous-server\".to_owned(), s.to_owned()); } "
+            "if let Some(k) = option_env!(\"RS_PUB_KEY\").filter(|x| !x.is_empty()) { "
+            "hbb_common::config::DEFAULT_SETTINGS.write().unwrap().insert(\"key\".to_owned(), k.to_owned()); } "
+            + SRV_MARK + "\n")
+    i = s.index(MARK)
+    j = s.index("\n", i) + 1
+    return s[:j] + line + s[j:]
+
+
+edit("src/common.rs", inject_server)
+
+
 def display_name_ffi(s):
     if "// viradesk-display" in s:
         return s
