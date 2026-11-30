@@ -67,6 +67,8 @@ env:
   # ViraDesk: own server, read by src/common.rs (viradesk-server)
   RENDEZVOUS_SERVER: "${{ secrets.RENDEZVOUS_SERVER }}"
   RS_PUB_KEY: "${{ secrets.RS_PUB_KEY }}"
+  # ViraDesk: stable Android signing key (PKCS12, base64), see viradesk/ANDROID-SIGNING.md
+  VIRADESK_ANDROID_KEYSTORE: "${{ secrets.VIRADESK_ANDROID_KEYSTORE }}"
 
 jobs:
   validate-update-metadata-keys:
@@ -1703,6 +1705,18 @@ jobs:
           echo "ANDROID_SIGN_TOOL_VERSION=$BUILD_TOOL_VERSION" >> $GITHUB_ENV
           echo Last build tool version is: $BUILD_TOOL_VERSION
 
+      - name: ViraDesk stable Android signing
+        if: env.VIRADESK_ANDROID_KEYSTORE != ''
+        shell: bash
+        run: |
+          SIGNER=/usr/local/lib/android/sdk/build-tools/$ANDROID_SIGN_TOOL_VERSION/apksigner
+          echo "$VIRADESK_ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/viradesk.p12"
+          for f in signed-apk/*.apk; do
+            "$SIGNER" sign --ks "$RUNNER_TEMP/viradesk.p12" --ks-type PKCS12 --ks-pass pass:viradesk --ks-key-alias viradesk --v4-signing-enabled false "$f"
+            "$SIGNER" verify --print-certs "$f" | head -n 3
+          done
+          rm -f "$RUNNER_TEMP/viradesk.p12"
+
       - uses: r0adkll/sign-android-release@349ebdef58775b1e0d8099458af0816dc79b6407 # v1
         name: Sign app APK
         if: env.ANDROID_SIGNING_KEY != null
@@ -1887,6 +1901,18 @@ jobs:
           BUILD_TOOL_VERSION=$(ls /usr/local/lib/android/sdk/build-tools/ | tail -n 1)
           echo "ANDROID_SIGN_TOOL_VERSION=$BUILD_TOOL_VERSION" >> $GITHUB_ENV
           echo Last build tool version is: $BUILD_TOOL_VERSION
+
+      - name: ViraDesk stable Android signing
+        if: env.VIRADESK_ANDROID_KEYSTORE != ''
+        shell: bash
+        run: |
+          SIGNER=/usr/local/lib/android/sdk/build-tools/$ANDROID_SIGN_TOOL_VERSION/apksigner
+          echo "$VIRADESK_ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/viradesk.p12"
+          for f in signed-apk/*.apk; do
+            "$SIGNER" sign --ks "$RUNNER_TEMP/viradesk.p12" --ks-type PKCS12 --ks-pass pass:viradesk --ks-key-alias viradesk --v4-signing-enabled false "$f"
+            "$SIGNER" verify --print-certs "$f" | head -n 3
+          done
+          rm -f "$RUNNER_TEMP/viradesk.p12"
 
       - uses: r0adkll/sign-android-release@349ebdef58775b1e0d8099458af0816dc79b6407 # v1
         name: Sign app APK
