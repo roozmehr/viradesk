@@ -7,19 +7,43 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
-      - name: Pull and save python:3.12-alpine (amd64) as docker-archive tar
+      - name: Pull python:3.12-alpine (amd64)
         run: |
           set -e
           docker pull --platform linux/amd64 python:3.12-alpine
-          docker save python:3.12-alpine -o python-3.12-alpine-amd64.tar
-          ls -la python-3.12-alpine-amd64.tar
-          sha256sum python-3.12-alpine-amd64.tar | tee python-3.12-alpine-amd64.tar.sha256
-          tar tf python-3.12-alpine-amd64.tar | head -20
+          docker save python:3.12-alpine -o oci.tar
+      - name: Convert to classic docker-save format (uncompressed layers) for MikroTik
+        run: |
+          python3 - oci.tar viradesk-panel-image.tar <<'EOF'
+          import json, gzip, hashlib, tarfile, io, sys
+          src, dst = sys.argv[1], sys.argv[2]
+          t = tarfile.open(src)
+          rd = lambda n: t.extractfile(n).read()
+          m = json.loads(rd('manifest.json'))[0]
+          cfg = rd(m['Config']); cid = hashlib.sha256(cfg).hexdigest()
+          out = tarfile.open(dst, 'w')
+          def add(name, data):
+              ti = tarfile.TarInfo(name); ti.size = len(data); out.addfile(ti, io.BytesIO(data))
+          add(f'{cid}.json', cfg); layers = []
+          for l in m['Layers']:
+              raw = rd(l)
+              try:
+                  raw = gzip.decompress(raw)
+              except OSError:
+                  pass
+              d = hashlib.sha256(raw).hexdigest()
+              add(f'{d}/layer.tar', raw); add(f'{d}/VERSION', b'1.0'); layers.append(f'{d}/layer.tar')
+          add('manifest.json', json.dumps([{"Config": f"{cid}.json", "RepoTags": ["python:3.12-alpine"], "Layers": layers}]).encode())
+          add('repositories', json.dumps({"python": {"3.12-alpine": layers[-1].split('/')[0]}}).encode())
+          out.close(); print('ok', dst, len(layers))
+          EOF
+          ls -la viradesk-panel-image.tar
+          sha256sum viradesk-panel-image.tar | tee viradesk-panel-image.tar.sha256
       - name: Publish to release "panel-image"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view panel-image --repo "${{ github.repository }}" >/dev/null 2>&1 || \
             gh release create panel-image --repo "${{ github.repository }}" --prerelease \
-              --title "ViraDesk panel image" --notes "python:3.12-alpine (amd64) for MikroTik: /container add file=python-3.12-alpine-amd64.tar"
-          gh release upload panel-image python-3.12-alpine-amd64.tar python-3.12-alpine-amd64.tar.sha256 --clobber --repo "${{ github.repository }}"
+              --title "ViraDesk panel image" --notes "python:3.12-alpine (amd64) for MikroTik: /container add file=viradesk-panel-image.tar"
+          gh release upload panel-image viradesk-panel-image.tar viradesk-panel-image.tar.sha256 --clobber --repo "${{ github.repository }}"
