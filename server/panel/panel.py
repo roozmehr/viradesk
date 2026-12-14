@@ -25,6 +25,8 @@ PDATA = ENV("PDATA", "/pdata")
 PORT = int(ENV("PORT", "8090"))
 INTERVAL = int(ENV("INTERVAL", "30"))
 KEEP_DAYS = int(ENV("KEEP_DAYS", "90"))
+VETH_HBBR = ENV("VETH_HBBR", "veth-hbbr")
+VETH_HBBS = ENV("VETH_HBBS", "veth-hbbs")
 
 os.makedirs(PDATA, exist_ok=True)
 STATE = {"ok": False, "error": "در حال جمع‌آوری اولین داده‌ها...", "t": 0}
@@ -230,6 +232,38 @@ def collect():
     }
 
 
+LIVE = {"t": 0, "data": None}
+LIVE_LOCK = threading.Lock()
+
+
+def traffic(iface):
+    r = mt("/interface/monitor-traffic", {"interface": iface, "once": ""})
+    r = r[0] if isinstance(r, list) and r else (r or {})
+    return num(r.get("rx-bits-per-second", 0)), num(r.get("tx-bits-per-second", 0))
+
+
+def live():
+    """Real-time speeds, cached ~1.5 s so several open tabs don't hammer the router."""
+    with LIVE_LOCK:
+        if LIVE["data"] and time.time() - LIVE["t"] < 1.5:
+            return LIVE["data"]
+        d = {"t": time.time(), "ok": True}
+        try:
+            rr, rt = traffic(VETH_HBBR)
+            sr, st = traffic(VETH_HBBS)
+            # rx on the veth = sent by the container, tx = sent to the container
+            d.update({"relay_out": rr, "relay_in": rt, "id_out": sr, "id_in": st, "src": "iface"})
+        except Exception as e:
+            try:
+                q = (mt("/queue/simple?name=" + urllib.parse.quote(QUEUE)) or [{}])[0]
+                up, down = pair(q.get("rate"))
+                d.update({"relay_out": down, "relay_in": up, "id_out": 0, "id_in": 0, "src": "queue"})
+            except Exception as e2:
+                d = {"t": time.time(), "ok": False, "error": str(e2 or e)}
+        LIVE.update({"t": time.time(), "data": d})
+        return d
+
+
 def loop():
     while True:
         try:
@@ -349,10 +383,17 @@ DASH = """<header>__LOGO__<div><h1>پنل سرور ViraDesk</h1><small id="upd">
 <div class="card b"><div class="k">دستگاه‌های ثبت‌شده</div><div class="v" id="c_dev">-</div><div class="s" id="c_dev2"></div></div>
 <div class="card b"><div class="k">آنلاین (IP فعال)</div><div class="v" id="c_on">-</div><div class="s" id="c_on2"></div></div>
 <div class="card o"><div class="k">جلسات relay فعال</div><div class="v" id="c_ses">-</div><div class="s" id="c_ses2"></div></div>
-<div class="card o"><div class="k">سرعت لحظه‌ای relay</div><div class="v" id="c_rate">-</div><div class="s" id="c_lim"></div></div>
+<div class="card o"><div class="k">relay (طبق Queue)</div><div class="v" id="c_rate">-</div><div class="s" id="c_lim"></div></div>
 <div class="card g"><div class="k">مصرف امروز</div><div class="v" id="c_today">-</div><div class="s" id="c_month"></div></div>
 <div class="card g"><div class="k">سرور</div><div class="v" id="c_cpu">-</div><div class="s" id="c_ram"></div></div>
 </div>
+<h2>سرعت لحظه‌ای <span class="tag" id="lv_dot">زنده</span></h2>
+<div class="card" style="padding:12px 16px"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:8px">
+<div><div class="k" style="color:#6B7280;font-size:12px">relay — دریافت از کاربران</div><div class="v" id="lv_rin" style="font-size:22px;font-weight:700;color:#1A5FD6;direction:ltr;text-align:right">-</div></div>
+<div><div class="k" style="color:#6B7280;font-size:12px">relay — ارسال به کاربران</div><div class="v" id="lv_rout" style="font-size:22px;font-weight:700;color:#F57C00;direction:ltr;text-align:right">-</div></div>
+<div><div class="k" style="color:#6B7280;font-size:12px">سرور ID (hbbs)</div><div class="v" id="lv_id" style="font-size:22px;font-weight:700;color:#4B5563;direction:ltr;text-align:right">-</div></div>
+<div><div class="k" style="color:#6B7280;font-size:12px">مجموع</div><div class="v" id="lv_tot" style="font-size:22px;font-weight:700;direction:ltr;text-align:right">-</div></div>
+</div><svg id="ch_live" style="height:170px"></svg><div style="color:#8A94A6;font-size:11px">۲ دقیقهٔ اخیر · هر ۲ ثانیه · آبی: دریافت relay · نارنجی: ارسال relay · طوسی: سرور ID</div></div>
 <div class="row2"><div><h2>سرعت relay در ۲۴ ساعت اخیر (Mb/s)</h2><svg id="ch_rate"></svg></div>
 <div><h2>مصرف روزانه در ۳۰ روز اخیر (GB)</h2><svg id="ch_daily"></svg></div></div>
 <h2>کلاینت‌های متصل به سرور ID (hbbs)</h2><table><thead><tr><th>آدرس</th><th>پروتکل</th><th>حجم</th></tr></thead><tbody id="t_cli"></tbody></table>
@@ -366,7 +407,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const fa=n=>Number(n).toLocaleString('fa-IR');
 function bytes(b){const u=['B','KB','MB','GB','TB'];let i=0;b=Number(b)||0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]}
 function bps(b){b=Number(b)||0;return b>=1e6?(b/1e6).toFixed(2)+' Mb/s':(b/1e3).toFixed(0)+' kb/s'}
-function chart(el,pts,lab,color,bar){const W=600,H=190,P=28;el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+function chart(el,pts,lab,color,bar){const W=Math.max(el.clientWidth,300),H=190,P=28;el.setAttribute('viewBox',`0 0 ${W} ${H}`);
  if(!pts.length){el.innerHTML='<text x="300" y="100" text-anchor="middle" fill="#9AA3AF" font-size="13">هنوز داده‌ای ثبت نشده</text>';return}
  const mx=Math.max(...pts,0.001);let s=`<line x1="${P}" y1="${H-P}" x2="${W-6}" y2="${H-P}" stroke="#E5E7EB"/>`;
  s+=`<text x="${P}" y="14" font-size="10" fill="#9AA3AF">max ${mx.toFixed(2)}</text>`;
@@ -401,7 +442,19 @@ async function load(){try{const r=await fetch('/api/stats');if(r.status==401){lo
  const today=H.daily.length?H.daily[H.daily.length-1].b:0,month=H.daily.reduce((a,p)=>a+p.b,0);
  $('c_today').textContent=bytes(today);$('c_month').textContent='30 days: '+bytes(month);
 }catch(e){$('err').innerHTML=`<div class="err">${esc(e)}</div>`}}
-load();setInterval(load,15000);
+const LV=[];
+function liveChart(){const el=$('ch_live'),W=Math.max(el.clientWidth,300),H=170,P=26;el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ if(!LV.length){el.innerHTML='';return}
+ const mx=Math.max(1e5,...LV.map(p=>Math.max(p.a,p.b,p.c)));const n=120,dx=(W-P-8)/(n-1),off=n-LV.length;
+ const line=(k,c)=>{const d=LV.map((p,i)=>`${i?'L':'M'}${(P+(off+i)*dx).toFixed(1)},${(H-P-(H-2*P)*p[k]/mx).toFixed(1)}`).join(' ');return `<path d="${d}" fill="none" stroke="${c}" stroke-width="2"/>`};
+ el.innerHTML=`<line x1="${P}" y1="${H-P}" x2="${W-8}" y2="${H-P}" stroke="#E5E7EB"/><text x="${P}" y="14" font-size="10" fill="#9AA3AF">max ${bps(mx)}</text>`+line('c','#9AA3AF')+line('a','#1A5FD6')+line('b','#F57C00')}
+async function tick(){if(document.hidden)return;try{const r=await fetch('/api/live');if(r.status==401){location='/login';return}const d=await r.json();
+ if(!d.ok){$('lv_dot').className='tag x';$('lv_dot').textContent='خطا';return}
+ $('lv_dot').className='tag';$('lv_dot').textContent='زنده';
+ $('lv_rin').textContent=bps(d.relay_in);$('lv_rout').textContent=bps(d.relay_out);$('lv_id').textContent=bps(d.id_in+d.id_out);
+ $('lv_tot').textContent=bps(d.relay_in+d.relay_out+d.id_in+d.id_out);
+ LV.push({a:d.relay_in,b:d.relay_out,c:d.id_in+d.id_out});if(LV.length>120)LV.shift();liveChart()}catch(e){$('lv_dot').className='tag x';$('lv_dot').textContent='قطع'}}
+load();setInterval(load,15000);tick();setInterval(tick,2000);
 </script>"""
 
 
@@ -456,6 +509,8 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 data["history"] = {"day": [], "daily": [], "error": str(e)}
             return self.send(200, json.dumps(data), "application/json")
+        if p == "/api/live":
+            return self.send(200, json.dumps(live()), "application/json")
         if p == "/":
             return self.send(200, page("پنل ViraDesk", DASH.replace("__LOGO__", LOGO)))
         self.send(404, "not found", "text/plain")
