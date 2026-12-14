@@ -49,13 +49,28 @@ def mt(path, body=None):
 
 
 def conns(ip, port):
+    """Tracked connections whose reply source is ip:port (RouterOS 7.25+ keeps
+    address and port in separate fields; older versions use "ip:port")."""
+    path = "/ip/firewall/connection/print"
     try:
-        return mt("/ip/firewall/connection/print",
-                  {".query": [f"reply-src-address={ip}:{port}"]}) or []
+        r = mt(path, {".query": [f"reply-src-address={ip}", f"reply-src-port={port}"]}) or []
+        if not r:
+            r = mt(path, {".query": [f"reply-src-address={ip}:{port}"]}) or []
+        return r
     except urllib.error.HTTPError:
-        # fallback for routers without .query support on print
         allc = mt("/ip/firewall/connection") or []
-        return [c for c in allc if c.get("reply-src-address") == f"{ip}:{port}"]
+        out = []
+        for c in allc:
+            rs = c.get("reply-src-address", "")
+            if rs == f"{ip}:{port}" or (rs == ip and str(c.get("reply-src-port")) == str(port)):
+                out.append(c)
+        return out
+
+
+def src_of(c):
+    a = str(c.get("src-address", ""))
+    p = c.get("src-port")
+    return f"{a}:{p}" if p and ":" not in a else a
 
 
 def num(v):
@@ -75,6 +90,8 @@ def pair(v):
 
 def host(addr):
     a = str(addr or "")
+    if a.count(":") == 0:
+        return a
     if a.startswith("["):
         return a[1:].split("]")[0]
     return a.rsplit(":", 1)[0] if a.count(":") == 1 else a
@@ -147,16 +164,21 @@ def collect():
     lim_up, lim_down = pair(q.get("max-limit"))
 
     relay = [c for c in conns(HBBR_IP, 21117) if c.get("tcp-state", "established") == "established"]
-    udp = conns(HBBS_IP, 21116)
+    hb = conns(HBBS_IP, 21116)
+    udp = [c for c in hb if c.get("protocol", "udp") == "udp"]
+    tcp_hbbs = [c for c in hb if c.get("protocol") == "tcp" and c.get("tcp-state") == "established"]
     online_ips = {}
-    for c in udp:
-        if c.get("protocol", "udp") == "udp":
-            online_ips[host(c.get("src-address"))] = online_ips.get(host(c.get("src-address")), 0) + 1
+    for c in udp + tcp_hbbs:
+        h = host(c.get("src-address"))
+        online_ips[h] = online_ips.get(h, 0) + 1
+    clients = [{"src": src_of(c), "proto": c.get("protocol", ""),
+                "bytes": num(c.get("orig-bytes", 0)) + num(c.get("repl-bytes", 0)),
+                "timeout": c.get("timeout", "")} for c in udp + tcp_hbbs]
 
     rc = []
     for c in relay:
         ou, ru = pair(f"{c.get('orig-bytes', 0)}/{c.get('repl-bytes', 0)}")
-        rc.append({"src": c.get("src-address", ""), "bytes": ou + ru,
+        rc.append({"src": src_of(c), "bytes": ou + ru,
                    "rate": num(c.get("orig-rate", 0)) + num(c.get("repl-rate", 0)),
                    "timeout": c.get("timeout", "")})
     rc.sort(key=lambda x: -x["rate"])
@@ -199,7 +221,7 @@ def collect():
         "relay": {"rate_up": rate_up, "rate_down": rate_down, "bytes_up": up, "bytes_down": down,
                   "limit_up": lim_up, "limit_down": lim_down, "queue_found": bool(q),
                   "conns": rc, "sessions": sessions},
-        "online": {"ips": len(online_ips), "udp": len(udp)},
+        "online": {"ips": len(online_ips), "udp": len(udp), "tcp": len(tcp_hbbs), "clients": clients},
         "devices": devs, "devices_error": dev_err,
         "router": {"uptime": res.get("uptime", ""), "cpu": res.get("cpu-load", ""),
                    "free": num(res.get("free-memory", 0)), "total": num(res.get("total-memory", 0)),
@@ -333,7 +355,8 @@ DASH = """<header>__LOGO__<div><h1>پنل سرور ViraDesk</h1><small id="upd">
 </div>
 <div class="row2"><div><h2>سرعت relay در ۲۴ ساعت اخیر (Mb/s)</h2><svg id="ch_rate"></svg></div>
 <div><h2>مصرف روزانه در ۳۰ روز اخیر (GB)</h2><svg id="ch_daily"></svg></div></div>
-<h2>اتصال‌های relay فعال</h2><table><thead><tr><th>آدرس کاربر</th><th>سرعت</th><th>حجم</th></tr></thead><tbody id="t_rel"></tbody></table>
+<h2>کلاینت‌های متصل به سرور ID (hbbs)</h2><table><thead><tr><th>آدرس</th><th>پروتکل</th><th>حجم</th></tr></thead><tbody id="t_cli"></tbody></table>
+<h2>اتصال‌های relay فعال</h2><p style="color:#6B7280;font-size:12px;margin:-4px 0 8px">اتصال‌های مستقیم (P2P) از سرور عبور نمی‌کنند و فقط اتصال‌هایی که از relay رد می‌شوند اینجا دیده می‌شوند.</p><table><thead><tr><th>آدرس کاربر</th><th>سرعت</th><th>حجم</th></tr></thead><tbody id="t_rel"></tbody></table>
 <h2>کانتینرها</h2><table><thead><tr><th>نام</th><th>وضعیت</th><th>ایمیج</th></tr></thead><tbody id="t_cont"></tbody></table>
 <h2>دستگاه‌ها</h2><input id="q" placeholder="جستجوی شناسه یا IP..." style="margin-bottom:8px">
 <table><thead><tr><th>شناسه</th><th>IP</th><th>تاریخ ثبت</th><th>وضعیت</th></tr></thead><tbody id="t_dev"></tbody></table>
@@ -364,7 +387,8 @@ async function load(){try{const r=await fetch('/api/stats');if(r.status==401){lo
  $('upd').textContent='آخرین به‌روزرسانی: '+new Date(j.t*1000).toLocaleTimeString('fa-IR');
  if(j.ok){const R=j.relay;DEV=j.devices||[];
   $('c_dev').textContent=fa(DEV.length);$('c_dev2').textContent=j.devices_error?('db: '+j.devices_error):'';
-  $('c_on').textContent=fa(j.online.ips);$('c_on2').textContent=DEV.filter(d=>d.online).length+' device(s) matched';
+  $('c_on').textContent=fa(j.online.ips);$('c_on2').textContent=j.online.udp+' UDP · '+j.online.tcp+' TCP';
+  $('t_cli').innerHTML=(j.online.clients||[]).map(c=>`<tr><td class="l">${esc(c.src)}</td><td class="l">${esc(c.proto)}</td><td class="l">${bytes(c.bytes)}</td></tr>`).join('')||'<tr><td colspan="3">کلاینتی وصل نیست</td></tr>';
   $('c_ses').textContent=fa(R.sessions);$('c_ses2').textContent=R.conns.length+' TCP';
   $('c_rate').textContent=bps(R.rate_up+R.rate_down);$('c_lim').textContent=R.queue_found?('limit '+bps(R.limit_down)):'queue not found';
   $('c_cpu').textContent='CPU '+j.router.cpu+'%';$('c_ram').textContent='RAM free '+bytes(j.router.free)+' / '+bytes(j.router.total)+' · up '+j.router.uptime;
